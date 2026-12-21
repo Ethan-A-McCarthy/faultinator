@@ -16,22 +16,25 @@ BASE_MATCH = "https://americas.api.riotgames.com"
 BASE_SUMMONER = "https://na1.api.riotgames.com"
 
 def routing_value_match_account(region:str) -> str:
+    region = region.lower()
     match(region):
-        case "NA1" | "BR1" | "LA1" | "LA2":
+        case "na1" | "br1" | "la1" | "la2":
             return "https://americas.api.riotgames.com"   
-        case "KR" | "JP1":
+        case "kr" | "jp1":
             return "https://asia.api.riotgames.com"
-        case "EUN1" | "EUW1" | "TR1" | "RU" | "ME1":
+        case "eun1" | "euw1" | "tr1" | "ru" | "me1":
             return "https://europe.api.riotgames.com"
-        case "OC1" | "SG2" | "VN2" | "TW2":
+        case "oc1" | "sg2" | "vn2" | "tw2":
             return "https://sea.api.riotgames.com"
 
 def routing_value_leaguev4(region:str) -> str:
+    region = region.lower()
     return f"https://{region}.api.riotgames.com"
 
 
 def get_ranked_list(region:str, tier:str, division:str) -> list:
-    url = f"https://{region}.api.riotgames.com/lol/league/v4/entries/RANKED_SOLO_5v5/{tier}/{division}"
+    route = routing_value_leaguev4(region)
+    url = f"{route}/lol/league/v4/entries/RANKED_SOLO_5v5/{tier}/{division}"
     params = {"page": 1}
     response = requests.get(url, headers=HEADER, params=params)
     response.raise_for_status()
@@ -40,9 +43,21 @@ def get_ranked_list(region:str, tier:str, division:str) -> list:
     for e in entries:
         result.append([e["puuid"], region,e["rank"], e["tier"], e["leaguePoints"]])
         return result
+    
+def get_tier_division_for_puuid(puuid:str, region:str) -> tuple:
+    route = routing_value_leaguev4(region)
+    url = f"{route}/lol/league/v4/entries/by-puuid/{puuid}"  
+    response = requests.get(url, headers=HEADER)
+    response.raise_for_status()
+    entries = response.json()
+    for e in entries:
+        if e["queueType"] == "RANKED_SOLO_5x5":
+            return (e["tier"], e["rank"])
+    return (None, None)
 
 def get_match_ids_for_puuid(puuid:str, count:int=20, start:int=0) -> list:
-    url = f"{BASE_MATCH}/lol/match/v5/matches/by-puuid/{puuid}/ids"
+    route = routing_value_match_account("NA1")  # default to NA1, nearest server for me and can still get matches from other regions
+    url = f"{route}/lol/match/v5/matches/by-puuid/{puuid}/ids"
     params = {"start": start, "count": count}
     response = requests.get(url, headers=HEADER, params=params)
     response.raise_for_status()
@@ -65,7 +80,7 @@ def parse_match(match, rank_lookup):
         t = p["teamId"]
         cs = p["totalMinionsKilled"] + p["neutralMinionsKilled"]
         enemy_team = 200 if t == 100 else 100
-        tier, div = rank_lookup.get(p["puuid"], (None, None))
+        tier, div = get_tier_division_for_puuid(p["puuid"], rank_lookup.get(p["puuid"], "NA1"))
         rows.append({
             "match_id": match["metadata"]["matchId"], "puuid": p["puuid"], "team_id": t,
             "champion_id": p["championId"], "champion": p["championName"],
