@@ -1,4 +1,5 @@
 import os, time, logging
+import uuid
 import psycopg
 import requests 
 from dotenv import load_dotenv
@@ -10,6 +11,35 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
 
 API_KEY = os.getenv('RIOT_API_KEY')
 HEADER = {"X-Riot-Token": API_KEY}
+DATABASE_URL = os.getenv("DATABASE_URL")
+
+
+def connect_to_database():
+    if not DATABASE_URL:
+        raise RuntimeError("DATABASE_URL is not set")
+    return psycopg.connect(DATABASE_URL)
+
+
+def test_database_connection() -> str:
+    test_puuid = f"db-test-{uuid.uuid4()}"
+    with connect_to_database() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO players (puuid, game_name, tag_line, region)
+                VALUES (%s, %s, %s, %s)
+                """,
+                (test_puuid, "Database", "Connectivity-Test", "TEST"),
+            )
+            cur.execute(
+                "SELECT puuid FROM players WHERE puuid = %s",
+                (test_puuid,),
+            )
+            inserted = cur.fetchone()
+            if inserted is None:
+                raise RuntimeError("Database insert was not saved")
+            cur.execute("DELETE FROM players WHERE puuid = %s", (test_puuid,))
+    return test_puuid
 
 def routing_value_match_account(region:str) -> str:
     region = region.lower()
@@ -27,6 +57,14 @@ def routing_value_match_account(region:str) -> str:
 def routing_value_leaguev4(region:str) -> str:
     region = region.lower()
     return f"https://{region}.api.riotgames.com"
+
+def get_region_for_puuid(puuid:str) -> str:
+    url = f"https://americas.api.riotgames.com/riot/account/v1/region/by-game/lol/by-puuid/{puuid}"
+    params = {"game": "lol"}
+    response = requests.get(url, headers=HEADER, params=params)
+    response.raise_for_status()
+    region = response.json().get("region")
+    return region
 
 
 def get_ranked_list(region:str, tier:str, division:str) -> list:
@@ -60,8 +98,10 @@ def get_match_ids_for_puuid(puuid:str, count:int=20, start:int=0) -> list:
     response.raise_for_status()
     return response.json()
 
-def parse_match(match, rank_lookup):
+def parse_match(match_id):
+    match = get_single_match(match_id)
     info = match["info"]
+    region = get_region_for_puuid(info["participants"][0]["puuid"])
     mins = info["gameDuration"] / 60
     parts = info["participants"]
     team_dmg, team_kills, team_deaths = {}, {}, {}
@@ -77,7 +117,7 @@ def parse_match(match, rank_lookup):
         t = p["teamId"]
         cs = p["totalMinionsKilled"] + p["neutralMinionsKilled"]
         enemy_team = 200 if t == 100 else 100
-        tier, div = get_tier_division_for_puuid(p["puuid"], rank_lookup.get(p["puuid"], "NA1"))
+        tier, div = get_tier_division_for_puuid(p["puuid"], region)
         rows.append({
             "match_id": match["metadata"]["matchId"], "puuid": p["puuid"], "team_id": t,
             "champion_id": p["championId"], "champion": p["championName"],
@@ -98,13 +138,13 @@ def parse_match(match, rank_lookup):
         })
     return info, rows
 
-def save_match(conn, match, rows, info):
+def save_match(conn, rows, info):
     with conn.cursor() as cur:
         cur.execute("""
             INSERT INTO matches (match_id, platform, queue_id, patch, game_version, duration_s, created_at)
             VALUES (%s,%s,%s,%s,%s,%s, to_timestamp(%s/1000.0))
             ON CONFLICT DO NOTHING
-        """, (match["metadata"]["matchId"], info["platformId"], info["queueId"],
+        """, (rows[0]["match_id"], info["platformId"], info["queueId"],
               ".".join(info["gameVersion"].split(".")[:2]), info["gameVersion"],
               info["gameDuration"], info["gameCreation"]))
         for r in rows:

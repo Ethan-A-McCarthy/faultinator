@@ -6,19 +6,33 @@ import requests
 import pandas as pd
 import time 
 import collector
+import psycopg
+import requests 
+import os
+
+DATABASE_URL = os.getenv("DATABASE_URL")
+
+
+def test_database():
+    print("Testing database connection...")
+    test_puuid = collector.test_database_connection()
+    print(f"Database connection OK; insert/read/delete succeeded ({test_puuid}).")
+
 
 def main():
+    #ranked_list = collector.get_ranked_list("na1", "DIAMOND", "I")
+    #puuid = ranked_list[0][0]
+    #test_match = collector.get_match_ids_for_puuid(puuid)[0]
+    #print(test_match)
     
-    get_ranked_list = collector.get_ranked_list("NA1", "DIAMOND", "I")
-    print(get_ranked_list)
-    
-    #so the total score is stored with the results so if i want to i can look at which constraints are maybe too heavy or too light 
-    #but accesssing might be a little weird since its nested in the results dict
+    match_id = "NA1_5688588817"
+    info, rows = collector.parse_match(match_id)
     
     
-    
-    
+    with psycopg.connect(DATABASE_URL) as conn:
+        collector.save_match(conn, rows, info)
+        
 
-if  __name__ == "__main__":
+
+if __name__ == "__main__":
     main()
-    
