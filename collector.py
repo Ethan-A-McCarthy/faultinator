@@ -11,10 +11,6 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
 API_KEY = os.getenv('RIOT_API_KEY')
 HEADER = {"X-Riot-Token": API_KEY}
 
-BASE_ACCOUNT = "https://americas.api.riotgames.com"
-BASE_MATCH = "https://americas.api.riotgames.com"
-BASE_SUMMONER = "https://na1.api.riotgames.com"
-
 def routing_value_match_account(region:str) -> str:
     region = region.lower()
     match(region):
@@ -26,6 +22,7 @@ def routing_value_match_account(region:str) -> str:
             return "https://europe.api.riotgames.com"
         case "oc1" | "sg2" | "vn2" | "tw2":
             return "https://sea.api.riotgames.com"
+    
 
 def routing_value_leaguev4(region:str) -> str:
     region = region.lower()
@@ -34,7 +31,7 @@ def routing_value_leaguev4(region:str) -> str:
 
 def get_ranked_list(region:str, tier:str, division:str) -> list:
     route = routing_value_leaguev4(region)
-    url = f"{route}/lol/league/v4/entries/RANKED_SOLO_5v5/{tier}/{division}"
+    url = f"{route}/lol/league/v4/entries/RANKED_SOLO_5x5/{tier}/{division}"
     params = {"page": 1}
     response = requests.get(url, headers=HEADER, params=params)
     response.raise_for_status()
@@ -42,7 +39,7 @@ def get_ranked_list(region:str, tier:str, division:str) -> list:
     result = []
     for e in entries:
         result.append([e["puuid"], region,e["rank"], e["tier"], e["leaguePoints"]])
-        return result
+    return result
     
 def get_tier_division_for_puuid(puuid:str, region:str) -> tuple:
     route = routing_value_leaguev4(region)
@@ -58,7 +55,7 @@ def get_tier_division_for_puuid(puuid:str, region:str) -> tuple:
 def get_match_ids_for_puuid(puuid:str, count:int=20, start:int=0) -> list:
     route = routing_value_match_account("NA1")  # default to NA1, nearest server for me and can still get matches from other regions
     url = f"{route}/lol/match/v5/matches/by-puuid/{puuid}/ids"
-    params = {"start": start, "count": count}
+    params = {"start": start, "count": count, "queue": 420}  # queue 420 is ranked solo
     response = requests.get(url, headers=HEADER, params=params)
     response.raise_for_status()
     return response.json()
