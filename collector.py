@@ -3,7 +3,7 @@ import uuid
 import psycopg
 import requests 
 from dotenv import load_dotenv
-from riotAPIs import get_account_info, get_match_history, get_single_match, get_match_timeline
+
 
 load_dotenv()
 log = logging.getLogger("collector")
@@ -95,6 +95,13 @@ def get_match_ids_for_puuid(puuid:str, count:int=20, start:int=0) -> list:
     url = f"{route}/lol/match/v5/matches/by-puuid/{puuid}/ids"
     params = {"start": start, "count": count, "queue": 420}  # queue 420 is ranked solo
     response = requests.get(url, headers=HEADER, params=params)
+    response.raise_for_status()
+    return response.json()
+
+def get_single_match(match_id:str) -> dict:
+    route = routing_value_match_account("NA1")  # default to NA1, nearest server for me and can still get matches from other regions
+    url = f"{route}/lol/match/v5/matches/{match_id}"
+    response = requests.get(url, headers=HEADER)
     response.raise_for_status()
     return response.json()
 

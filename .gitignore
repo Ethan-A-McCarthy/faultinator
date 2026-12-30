@@ -4,3 +4,7 @@ __pycache__/
 *.py[cod]
 *$py.class
 .vscode
+config.yaml
+topConstraints.yaml
+riotAPIs.py
+output.py
